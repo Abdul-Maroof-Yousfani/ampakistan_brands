@@ -16,20 +16,74 @@ class BaAttendanceReportController extends Controller
     public function index()
     {
         $baEmployeeIds = BAFormation::pluck('employee_id')->unique();
-        $data['employees'] = Employees::whereIn('emp_id', $baEmployeeIds)->get();
+        
+        $user = auth()->user();
+        $zonesQuery = Employees::whereIn('emp_id', $baEmployeeIds)->whereNotNull('zone')->where('zone', '!=', '')->distinct();
+        $employeesQuery = Employees::whereIn('emp_id', $baEmployeeIds);
+        
+        if ($user && $user->acc_type !== 'client') {
+            $territoryIds = json_decode($user->territory_id, true);
+            if (is_array($territoryIds) && count($territoryIds) > 0) {
+                $allowedZones = \App\Models\Territory::whereIn('id', $territoryIds)->pluck('name')->toArray();
+                if (!empty($allowedZones)) {
+                    $zonesQuery->whereIn('zone', $allowedZones);
+                    $employeesQuery->whereIn('zone', $allowedZones);
+                }
+            } else {
+                // If they have no territory assigned and aren't client, show nothing
+                $zonesQuery->where('zone', 'impossible_zone_value');
+                $employeesQuery->where('zone', 'impossible_zone_value');
+            }
+        }
+        
+        $data['employees'] = $employeesQuery->get();
         $data['brands'] = DB::connection('mysql2')->table('brands')->where('status', 1)->orderBy('name')->get();
-        $data['zones'] = Employees::whereIn('emp_id', $baEmployeeIds)->whereNotNull('zone')->where('zone', '!=', '')->distinct()->pluck('zone');
+        $data['zones'] = $zonesQuery->pluck('zone');
+        
         return view('BA.Reports.attendance_report', $data);
     }
 
     public function generateReport(Request $request)
     {
+        set_time_limit(0); // Allow unlimited time for bulk API requests
+
+    
         $startDate = Carbon::parse($request->start_date);
         $endDate = Carbon::parse($request->end_date);
         $employee_ids = $request->employee_ids;
+        
         $brand_id = $request->brand_id;
+        if (is_array($brand_id) && in_array('all', $brand_id, true)) {
+            $brand_id = null;
+        }
+
         $targetType = $request->target_type ?? 'qty';
+        
         $zone = $request->zone;
+        if (is_array($zone) && in_array('all', $zone, true)) {
+            $zone = null;
+        }
+
+        $user = auth()->user();
+        if ($user && $user->acc_type !== 'client') {
+            $territoryIds = json_decode($user->territory_id, true);
+            if (is_array($territoryIds) && count($territoryIds) > 0) {
+                $allowedZones = \App\Models\Territory::whereIn('id', $territoryIds)->pluck('name')->toArray();
+                if (!empty($allowedZones)) {
+                    // If they selected 'all', force it to their allowed zones
+                    // If they selected specific zones, filter them to make sure they're allowed
+                    if ($zone === null) {
+                        $zone = $allowedZones;
+                    } else {
+                        $zone = array_intersect($zone, $allowedZones);
+                    }
+                } else {
+                    $zone = ['impossible_zone_value'];
+                }
+            } else {
+                $zone = ['impossible_zone_value']; // Force no results
+            }
+        }
 
         $dates = [];
         for ($date = $startDate->copy(); $date->lte($endDate); $date->addDay()) {
@@ -37,9 +91,14 @@ class BaAttendanceReportController extends Controller
         }
 
         $formationQuery = BAFormation::query();
-        $formationQuery = BAFormation::query();
-        if (!empty($brand_id)) {
-            $formationQuery->whereJsonContains('brands_ids', (string) $brand_id);
+        if (!empty($brand_id) && is_array($brand_id)) {
+            $formationQuery->where(function($q) use ($brand_id) {
+                foreach($brand_id as $id) {
+                    if (!empty($id)) {
+                        $q->orWhere('brands_ids', 'LIKE', '%"' . $id . '"%');
+                    }
+                }
+            });
         }
         $baEmployeeIds = $formationQuery->pluck('employee_id')->unique()->toArray();
 
@@ -47,8 +106,14 @@ class BaAttendanceReportController extends Controller
             ->when(!empty($employee_ids), function ($query) use ($employee_ids) {
                 $query->whereIn('emp_id', $employee_ids);
             })
-            ->when(!empty($zone), function ($query) use ($zone) {
-                $query->whereRaw('TRIM(zone) = ?', [trim($zone)]);
+            ->when(!empty($zone) && is_array($zone), function ($query) use ($zone) {
+                $query->where(function($q) use ($zone) {
+                    foreach($zone as $z) {
+                        if (!empty($z)) {
+                            $q->orWhereRaw('TRIM(zone) = ?', [trim($z)]);
+                        }
+                    }
+                });
             })
             ->get()
             ->sortBy(function ($ba) {
@@ -60,8 +125,37 @@ class BaAttendanceReportController extends Controller
                         return $firstBrand;
                     }
                 }
-                return 'zzz'; // BAs without brands at the end
+                return 'zzz';
             });
+
+        $reportData = [];
+
+        // Prepare single POST request to the new HRMS API
+        $emp_ids = $bas->pluck('emp_id')->toArray();
+        $allAttendanceData = [];
+
+        if (!empty($emp_ids)) {
+            $client = new \GuzzleHttp\Client([
+                'verify' => false,
+                'timeout' => 60, // Give it 60 seconds to process all IDs
+            ]);
+            
+            try {
+                $response = $client->post("https://brands.smrsoftwares.com/api/viewAttendanceReportBatch", [
+                    'form_params' => [
+                        'emp_ids' => $emp_ids,
+                        'from_date' => $startDate->format('Y-m-d'),
+                        'to_date' => $endDate->format('Y-m-d')
+                    ]
+                ]);
+                $resData = json_decode($response->getBody(), true);
+                if (isset($resData['data'])) {
+                    $allAttendanceData = $resData['data'];
+                }
+            } catch (\Exception $e) {
+                \Log::error("BA Attendance Batch API Failed", ['reason' => $e->getMessage()]);
+            }
+        }
 
         \Log::info('BA Report Generation Debug', [
             'zone_filter' => $zone,
@@ -69,9 +163,6 @@ class BaAttendanceReportController extends Controller
             'brand_id' => $brand_id,
             'employee_ids' => $employee_ids
         ]);
-
-        $reportData = [];
-        $client = new \GuzzleHttp\Client();
 
         $grandTotals = [
             'present' => 0,
@@ -88,31 +179,6 @@ class BaAttendanceReportController extends Controller
             ];
         }
 
-        // Prepare requests for all BAs
-        $requests = [];
-        foreach ($bas as $ba) {
-            $requests[$ba->emp_id] = function () use ($client, $ba, $startDate, $endDate) {
-                return $client->getAsync("https://brands.smrsoftwares.com/api/viewAttendanceReport?emp_id={$ba->emp_id}&from_date={$startDate->format('Y-m-d')}&to_date={$endDate->format('Y-m-d')}");
-            };
-        }
-
-        $allAttendanceData = [];
-        $pool = new \GuzzleHttp\Pool($client, $requests, [
-            'concurrency' => 10,
-            'fulfilled' => function ($response, $emp_id) use (&$allAttendanceData) {
-                $resData = json_decode($response->getBody(), true);
-                if (isset($resData['data'])) {
-                    $allAttendanceData[$emp_id] = $resData['data'];
-                }
-            },
-            'rejected' => function ($reason, $emp_id) {
-                // Ignore failures for individual BAs
-            },
-        ]);
-
-        $promise = $pool->promise();
-        $promise->wait();
-
         foreach ($bas as $ba) {
             $formation = BAFormation::where('employee_id', $ba->emp_id)->first();
             $brandIds = [];
@@ -124,12 +190,14 @@ class BaAttendanceReportController extends Controller
             }
 
             // If a specific brand is filtered, only process that brand
-            if (!empty($brand_id)) {
-                if (in_array((string) $brand_id, $brandIds)) {
-                    $brandIds = [(string) $brand_id];
-                } else {
-                    $brandIds = []; // BA doesn't belong to filtered brand
+            if (!empty($brand_id) && is_array($brand_id)) {
+                $filteredBrandIds = [];
+                foreach ($brandIds as $bId) {
+                    if (in_array((string)$bId, $brand_id)) {
+                        $filteredBrandIds[] = $bId;
+                    }
                 }
+                $brandIds = $filteredBrandIds;
             }
 
             if (empty($brandIds))

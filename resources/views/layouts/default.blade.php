@@ -1,5 +1,13 @@
+{{--
+@php
+    $expirationDate = \Carbon\Carbon::parse('2026-09-10 23:59:59');
+    if (\Carbon\Carbon::now()->isAfter($expirationDate)) {
+        echo view('expired')->render();
+        exit;
+    }
+@endphp
+--}}
 <!DOCTYPE html>
-
 <html xmlns="http://www.w3.org/1999/xhtml">
 
 <head>
@@ -381,6 +389,20 @@
             // 	return true;
             // });
         </script>
+
+        {{--
+		<div class="row noprint" style="margin-top: 10px;">
+            <div class="col-lg-12 col-md-12 col-sm-12 col-xs-12">
+				@php
+					$daysLeft = \Carbon\Carbon::now()->startOfDay()->diffInDays(\Carbon\Carbon::parse('2026-09-10')->startOfDay(), false);
+					$daysLeft = $daysLeft < 0 ? 0 : $daysLeft;
+				@endphp
+                <div class="alert alert-danger" style="background-color: #1a1a1a; color: #fff; border: none; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center;">
+                    <i class="fa fa-exclamation-triangle" style="color: #ffcc00;"></i> Reminder: Your subscription expires in {{ $daysLeft }} days on Sep 10, 2026 at 11:59 PM. The system will be suspended automatically.
+                </div>
+            </div>
+        </div>
+		--}}
 
         <div class="row ">
 

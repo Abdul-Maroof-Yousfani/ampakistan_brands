@@ -1,6 +1,61 @@
 @extends('layouts.default')
 
 @section('content')
+<style>
+    .report-card { border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); border: none; }
+    .filter-section { background: #f8f9fa; padding: 20px; border-radius: 12px; margin-bottom: 25px; }
+    .btn-generate { background: linear-gradient(135deg, #6c5ce7, #a29bfe); border: none; padding: 10px 25px; border-radius: 8px; font-weight: 600; color: white; transition: all 0.3s; }
+    .btn-generate:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(108, 92, 231, 0.4); }
+    
+    .select2-container--default .select2-selection--multiple { 
+        border-radius: 8px; 
+        border: 1px solid #ddd; 
+        padding: 5px 8px 1px 8px; 
+        min-height: 42px; 
+        height: auto !important; 
+    }
+    .select2-container--default .select2-selection--multiple .select2-selection__rendered {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .select2-container--default .select2-selection--multiple .select2-selection__choice {
+        background-color: #6c5ce7;
+        border: none;
+        color: white;
+        border-radius: 4px;
+        padding: 4px 10px;
+        margin: 0px 6px 4px 0; 
+        display: flex;
+        align-items: center;
+        font-size: 13px;
+        line-height: 1.2;
+    }
+    .select2-container--default .select2-selection--multiple .select2-search--inline .select2-search__field {
+        margin: 0 0 4px 0;
+        height: 24px;
+        line-height: 24px;
+        font-size: 14px;
+    }
+    .select2-container--default .select2-selection--multiple .select2-selection__choice__remove {
+        color: white;
+        margin-right: 6px;
+        font-weight: bold;
+        text-decoration: none;
+        font-size: 16px;
+        line-height: 1;
+        position: relative;
+        top: -1px;
+    }
+    .select2-container--default .select2-selection--multiple .select2-selection__choice__remove:hover {
+        color: #ff7675;
+        background: none;
+    }
+</style>
+
     <div class="well_N">
         <div class="dp_sdw">
             <div class="row">
@@ -142,12 +197,9 @@
 </script>
 
 <script>
-
     function checkUserForCategory(value) {
-
         let checkboxes = document.querySelectorAll('input[type="checkbox"]');
         if (value == 'client') {
-
             checkboxes.forEach(function(checkbox) {
                 checkbox.checked = true;
             });
@@ -156,11 +208,7 @@
                 checkbox.checked = false;
             });
         }
-
     }
 </script>
 
-
-
 @endsection
-
