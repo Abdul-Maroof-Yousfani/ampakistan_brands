@@ -83,9 +83,12 @@ endif;
         <?php
 
 
-        $MainMenuTitles = DB::table('main_menu_title')->select(['main_menu_id','id'])->
-        where([['status','=',1]])->whereIn('id',$main_modules)
-        ->groupBy('main_menu_id')->orderBy('menu_type')->orderBy('id')->get();
+        $moduleTitles = DB::table('main_menu_title')
+            ->whereIn('id', $main_modules)
+            ->pluck('main_menu_id', 'id');
+        $mainMenuTitles = collect($main_modules)->map(function ($moduleId) use ($moduleTitles) {
+            return $moduleTitles->get($moduleId);
+        })->filter()->unique();
 
 
 
@@ -93,16 +96,15 @@ endif;
     $counter = 1;
     $count = 1;
 ?>
-       @foreach($main_modules as $row)
-                @if(in_array($row,$main_modules))
+       @foreach($mainMenuTitles as $main_menu_id)
                     <?php
-                    $main_menu_id = DB::table('main_menu_title')->select('main_menu_id')->where([['id','=',$row]])->value('main_menu_id');
+                    $iconClass = isset($icons[$main_menu_id]) ? $icons[$main_menu_id] : 'glyphicon glyphicon-wrench';
                     ?>
     <ul  class="m_list " id="myGroup">
         <li>
             <div class="sm-bx">
                 <button class="btn settingListSb theme-bg" data-toggle="collapse" data-target="#masterSetting<?=$counter?>" >
-                    <span><i class="<?=$icons[$main_menu_id]?>" aria-hidden="true"></i></span>
+                    <span><i class="<?=$iconClass?>" aria-hidden="true"></i></span>
                     <p><?php echo $main_menu_id;?></p>
                 </button>
                 <div id="masterSetting<?=$counter?>" class="collapse pmastermnu">
@@ -151,7 +153,7 @@ endif;
         </li>
     </ul>
     <?php $counter++; ?>
-                @endif @endforeach
+       @endforeach
     @endif
     </div>
 

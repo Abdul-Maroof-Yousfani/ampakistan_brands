@@ -1,6 +1,6 @@
 <?php
 
-//echo "hello world"; die();
+
 /**
  * Laravel - A PHP Framework For Web Artisans
  *
@@ -9,7 +9,6 @@
  */
 
 define('LARAVEL_START', microtime(true));
-
 
 
 /*
