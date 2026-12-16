@@ -147,9 +147,9 @@ margin-left: 5px;
     success: function (response) {
         Swal.close();
         Swal.fire({
-            icon: 'success',
-            title: 'Success',
-            text: response.message // fixed here
+            icon: response.partial ? 'warning' : 'success',
+            title: response.partial ? 'Partial import' : 'Import complete',
+            text: response.message
         }).then(() => {
             location.reload();
         });
