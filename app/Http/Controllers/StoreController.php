@@ -2438,9 +2438,11 @@ class StoreController extends Controller
 
         $file = $request->file('file')->getRealPath();
         $missingProducts = [];
+        $entries = 0;
+        $noQuantity = 0;
 
         if (($handle = fopen($file, 'r')) !== false) {
-            $header = fgetcsv($handle, 1000, ",");
+            $header = fgetcsv($handle, 0, ",") ?: [];
 
             // Find warehouse columns (index 6 onwards) and Status column
             $warehouse_map = [];
@@ -2461,22 +2463,32 @@ class StoreController extends Controller
                 }
             }
 
-            DB::beginTransaction();
+            if (!$warehouse_map) {
+                fclose($handle);
+                return response()->json(['message' => 'No matching warehouse columns. Use the latest sample CSV.'], 422);
+            }
+            $db = DB::connection('mysql2');
+            $db->beginTransaction();
 
             try {
-                while (($row = fgetcsv($handle, 1000, ",")) !== false) {
-                    if (empty($row) || !isset($row[1]))
+                while (($row = fgetcsv($handle, 0, ",")) !== false) {
+                    if ($row === [null])
                         continue;
 
                     $sku_code = strtolower(trim($row[0]));
-                    $product_name = strtolower(trim($row[2]));
+                    $product_name = trim($row[2] ?? '');
+                    if ($sku_code === '') {
+                        $missingProducts[] = $product_name . ' (blank SKU)';
+                        continue;
+                    }
                     $unit_rate = (isset($row[4]) && is_numeric($row[4])) ? (float) trim($row[4]) : 0; // Get Rate from Column E
                     $status_val = ($status_index !== -1 && isset($row[$status_index])) ? trim($row[$status_index]) : null;
 
                     if ($sku_code !== '') {
-                        $subitem = Subitem::on('mysql2')->whereRaw('LOWER(sku_code) = ?', [$sku_code])->first();
+                        $subitem = Subitem::on('mysql2')->whereRaw('LOWER(TRIM(sku_code)) = ?', [$sku_code])->first();
 
                         if ($subitem) {
+                            $before = $entries;
                             foreach ($warehouse_map as $index => $warehouse_id) {
                                 $qty = isset($row[$index]) ? trim($row[$index]) : 0;
 
@@ -2532,7 +2544,11 @@ class StoreController extends Controller
                                         'voucher_type' => 16,
                                         'date' => date('Y-m-d'),
                                     ]);
+                                    $entries++;
                                 }
+                            }
+                            if ($entries === $before) {
+                                $noQuantity++;
                             }
                         } else {
                             $missingProducts[] = $product_name . ' (SKU: ' . $sku_code . ')';
@@ -2540,21 +2556,28 @@ class StoreController extends Controller
                     }
                 }
 
-                DB::commit();
-            } catch (\Exception $e) {
-                DB::rollBack();
+                $db->commit();
+            } catch (\Throwable $e) {
+                $db->rollBack();
                 fclose($handle);
                 return response()->json(['message' => 'Data import failed: ' . $e->getMessage()], 500);
             }
 
             fclose($handle);
 
-            $message = '✅ Data imported successfully.';
+            $message = "Opening stock entries saved: $entries.";
+            if ($noQuantity) {
+                $message .= " Rows skipped without a non-zero numeric warehouse quantity: $noQuantity. Total QTY alone is insufficient.";
+            }
             if (count($missingProducts)) {
-                $message .= ' ⚠️ Missing Products: ' . implode(', ', array_unique($missingProducts));
+                $message .= ' Unmatched rows: ' . count($missingProducts) . '. Check product SKUs: ' . implode(', ', array_unique($missingProducts));
             }
 
-            return response()->json(['message' => $message]);
+            $partial = $entries && ($missingProducts || $noQuantity);
+            if ($partial) {
+                $message .= ' Retry only skipped rows to avoid duplicate stock.';
+            }
+            return response()->json(['message' => $message, 'partial' => $partial], $entries ? 200 : 422);
         } else {
             return response()->json(['message' => '❌ Failed to open the file.'], 500);
         }
