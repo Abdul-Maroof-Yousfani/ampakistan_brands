@@ -549,8 +549,12 @@ public function editUser(Request $request)
         'role_id' => $request->role_id,
         'crud_rights' => $rights,
         'territory_id' => $territory_json,
-        'allow_back_date' => $request->allow_back_date ?? 0,
     ];
+
+    if (array_key_exists('allow_back_date', $user->getAttributes())) {
+        $request->validate(['allow_back_date' => 'nullable|integer|min:0|max:4294967295']);
+        $updateData['allow_back_date'] = $request->input('allow_back_date') ?? 0;
+    }
 
     // Update password only if provided
     if ($request->filled('password')) {
