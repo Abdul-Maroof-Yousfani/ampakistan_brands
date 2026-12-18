@@ -84,7 +84,7 @@
 
                 <!-- Report Table -->
               @if(request()->has('territory_id') || request()->has('store_id') || request()->has('brand_id'))
-    @if($specialPrices->isNotEmpty())
+    @if($stores->isNotEmpty() && $brands->isNotEmpty())
         <div class="panel">
             <div class="panel-body">
                 <div class="table-scroll">
